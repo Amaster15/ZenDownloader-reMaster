@@ -27,6 +27,7 @@ enum class Flags {
 
 
 fun main(args: Array<String>) {
+    nobility.downloader.utils.GraphicsRecovery.configure()
 
     val windowFlag = args.contains(Flags.FULL_WINDOWS.toArg)
     val skipAssetUpdates = args.contains(Flags.SKIP_ASSET_UPDATES.toArg)

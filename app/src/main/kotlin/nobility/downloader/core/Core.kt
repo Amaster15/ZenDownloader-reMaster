@@ -21,6 +21,7 @@ import nobility.downloader.core.BoxHelper.Companion.string
 import nobility.downloader.core.BoxHelper.Companion.update
 import nobility.downloader.core.entities.Episode
 import nobility.downloader.core.entities.Series
+import nobility.downloader.core.scraper.WatchCatalog
 import nobility.downloader.core.scraper.DownloadHandler
 import nobility.downloader.core.scraper.data.ToDownload
 import nobility.downloader.core.settings.Defaults
@@ -327,7 +328,26 @@ class Core private constructor() {
                     }
                 }
             } else {
-                openDownloadConfirm(ToDownload(series, episode))
+                val savedSeries = series
+                val selectedSlug = episode?.slug
+                appWindowScope?.showToast("Checking for the latest episodes…")
+                taskScope.launch {
+                    try {
+                        kotlinx.coroutines.withTimeout(60_000) {
+                            WatchCatalog.episodes(WatchCatalog.Show(savedSeries.name, savedSeries.slug.slugToLink(), WatchCatalog.Provider.WCO))
+                        }
+                    } catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException &&
+                            error !is kotlinx.coroutines.TimeoutCancellationException) throw error
+                        val message = "Could not refresh episodes. Showing the saved list; newer episodes may be missing."
+                        FrogLog.message("$message ${error.message.orEmpty()}")
+                        withContext(Dispatchers.Main) { appWindowScope?.showToast(message) }
+                    }
+                    withContext(Dispatchers.Main) {
+                        val latest = BoxHelper.seriesForSlug(savedSeries.slug) ?: savedSeries
+                        openDownloadConfirm(ToDownload(latest, selectedSlug?.let { latest.episodeForSlug(it) }))
+                    }
+                }
             }
         }
 

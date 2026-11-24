@@ -72,6 +72,10 @@ object DirectDownloads {
         task { download(value, listOf(entry)) }
     }
     fun open(value: WatchCatalog.Show) {
+        if (value.provider == WatchCatalog.Provider.WCO) {
+            Core.openSeriesDetails(value.url)
+            return
+        }
         Core.changePage(Page.DIRECT_LINK)
         if (!busy) { input = value.url; task { load(value) } }
     }

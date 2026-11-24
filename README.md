@@ -4,6 +4,14 @@ A desktop downloader built with Kotlin and Jetpack Compose, with updated WCO pla
 
 **[Download the latest release](https://github.com/Amaster15/ZenDownloader-reMaster/releases/latest)**
 
+## Linux desktop installation
+
+Use the `linux-x64-install.run` installer to add **ZenDownloader reMaster** to your applications menu with its icon. Run `bash ZenDownloader-reMaster-VERSION-linux-x64-install.run` from a terminal in your Downloads folder, replacing VERSION with the downloaded version. Do not use sudo. You can also extract the Linux ZIP and run `bash install.sh`.
+
+The app and bundled Java runtime install under `~/.local/share/zendownloader-remaster` (or `$XDG_DATA_HOME/zendownloader-remaster`). The menu launcher uses a stable path and in-app updates remain available. Portable `run.sh` use remains supported. Close the app before running the installer again or uninstalling.
+
+To uninstall, run `bash ~/.local/share/zendownloader-remaster/current/uninstall.sh` (adjust for a custom XDG_DATA_HOME). The uninstaller asks for confirmation and removes the installed app and menu entry. Your `~/.zen_database` settings and downloaded videos remain untouched.
+
 ## Downloads and requirements
 
 Release packages are available for **Windows x64** and **Linux x64**. Both include Java 21; no separate Java installation is needed when using the ZIP packages.
@@ -188,3 +196,9 @@ Ubuntu's AppArmor user-namespace restrictions can block the managed Chrome for T
 This follows [Chromium's AppArmor guidance](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Do not use this repair for unrelated browser startup errors.
 
 HiAnime streams with separate audio renditions now select English for dub and Japanese for sub, download both tracks, and combine them into the MP4. Playback uses the same explicit audio selection. Missing or ambiguous requested-language tracks fail rather than silently choosing a different language.
+
+### Linux graphics crash recovery
+
+On Linux, Zen checks JVM crash reports in its launch and application folders before opening any windows. If a report identifies Zen crashing in NVIDIA's OpenGL driver while drawing the interface, the next launch switches to software rendering and saves that preference in `~/.zen_database/software-rendering`. This avoids the affected driver path; it does not modify your graphics driver. Software rendering may use more CPU.
+
+You can also launch with `SKIKO_RENDER_API=SOFTWARE bash run.sh`. An explicit `SKIKO_RENDER_API` environment variable or `-Dskiko.renderApi` JVM setting takes precedence over automatic recovery. To reset the saved preference, remove `~/.zen_database/software-rendering` and move the matching `hs_err_pid*.log` reports out of the application/launch folders. Recovery does not automatically restart an interrupted download.

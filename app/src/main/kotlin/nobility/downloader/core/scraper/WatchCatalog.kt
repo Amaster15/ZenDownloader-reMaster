@@ -24,6 +24,7 @@ object WatchCatalog {
     data class Entry(val title: String, val url: String, val language: String = "")
     data class Listing(val fetchedAt: Long, val entries: List<Entry>)
     private val gson = Gson()
+    private val cacheWriteLock = Any()
     private const val ttl = 6 * 60 * 60 * 1000L
 
     private suspend fun read(url: String, provider: Provider): String = withContext(Dispatchers.IO) {
@@ -112,13 +113,16 @@ object WatchCatalog {
         }.groupBy { it.url }.values.map { matches -> matches.minBy { it.title.length } }.take(150)
     }
 
-    private fun cacheFile(show: Show): File {
-        val key = MessageDigest.getInstance("SHA-256").digest((show.provider.name + show.url).toByteArray())
+    private fun cacheFile(show: Show, legacy: Boolean = false): File {
+        // WCO callers use www/non-www, trailing slashes and season queries for the same series.
+        val identity = if (!legacy && show.provider == Provider.WCO) slug(show.url) else show.url
+        val key = MessageDigest.getInstance("SHA-256").digest((show.provider.name + identity).toByteArray())
             .joinToString("") { "%02x".format(it) }
         return File(AppInfo.databasePath, "my_data/watch-cache/$key.json")
     }
     fun cached(show: Show): Listing? = runCatching {
-        val file = cacheFile(show)
+        val canonical = cacheFile(show)
+        val file = if (canonical.exists()) canonical else cacheFile(show, legacy = true)
         if (!file.exists() || file.length() > 4 * 1024 * 1024) {
             if (show.provider == Provider.WCO) {
                 BoxHelper.seriesForSlug(slug(show.url))?.let { series ->
@@ -153,12 +157,28 @@ object WatchCatalog {
             nobility.downloader.utils.EpisodeNaming.numbering(it.title, it.url, show.title)?.episode ?: Int.MAX_VALUE
         }.thenBy { it.title })
         require(entries.isNotEmpty()) { "No episodes were found. The provider may be unavailable or its page has changed." }
+        // Watch, followed-series checks, and download selection share this episode list.
+        // Keep the legacy WCO download database current as well as the watch cache.
+        if (show.provider == Provider.WCO) {
+            BoxHelper.seriesForSlug(slug(show.url))?.updateEpisodes(entries.map { wcoEpisode(show, it) })
+        }
         val listing = Listing(System.currentTimeMillis(), entries)
-        val file = cacheFile(show)
-        file.parentFile.mkdirs()
-        val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(gson.toJson(listing))
-        java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        synchronized(cacheWriteLock) {
+            val file = cacheFile(show)
+            file.parentFile.mkdirs()
+            val temp = java.nio.file.Files.createTempFile(file.parentFile.toPath(), file.name, ".tmp")
+            try {
+                java.nio.file.Files.writeString(temp, gson.toJson(listing))
+                try {
+                    java.nio.file.Files.move(temp, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    java.nio.file.Files.move(temp, file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                java.nio.file.Files.deleteIfExists(temp)
+            }
+        }
         listing
     }
 

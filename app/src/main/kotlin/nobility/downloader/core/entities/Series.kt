@@ -75,16 +75,34 @@ data class Series(
             SeriesIdentity.MOVIE -> BoxHelper.shared.moviesEpisodeBox
             SeriesIdentity.NEW -> BoxHelper.shared.miscEpisodeBox
         }
-        if (this.episodes.size <= episodes.size &&
-            this.episodes.map { it.slug to it.name } != episodes.map { it.slug to it.name }) {
+        if (episodes.isEmpty()) return
+        // Refresh metadata without deleting episode IDs referenced by an active queue.
+        // A shortened provider response may still contain a genuinely new episode.
+        seriesBox.store.runInTx {
             seriesBox.attach(this)
-            episodeBox.remove(this.episodes)
-            this.episodes.clear()
-            this.episodes.addAll(episodes)
-            episodeBox.put(episodes)
-            this.episodes.applyChangesToDb()
-            updateLastUpdated()
-            BoxHelper.addSeries(this)
+            this.episodes.reset()
+            val previous = this.episodes.toList()
+            val before = previous.map { Triple(it.slug, it.name, it.seriesSlug) }
+            val bySlug = previous.associateBy { it.slug }.toMutableMap()
+            val merged = previous.toMutableList()
+            for (incoming in episodes.distinctBy { it.slug }) {
+                val existing = bySlug[incoming.slug]
+                if (existing != null) {
+                    existing.name = incoming.name
+                    existing.seriesSlug = incoming.seriesSlug
+                } else {
+                    merged.add(incoming)
+                    bySlug[incoming.slug] = incoming
+                }
+            }
+            if (before != merged.map { Triple(it.slug, it.name, it.seriesSlug) }) {
+                episodeBox.put(merged)
+                this.episodes.clear()
+                this.episodes.addAll(merged)
+                this.episodes.applyChangesToDb()
+                updateLastUpdated()
+                BoxHelper.addSeries(this)
+            }
         }
     }
 

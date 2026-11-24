@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 import shutil
 import zipfile
+import tarfile
 
 p = argparse.ArgumentParser()
 p.add_argument('--version', required=True)
@@ -21,7 +22,10 @@ readme = '''ZenDownloader-reMaster {version}
 
 Extract the entire ZIP before running. Keep app, runtime, and launcher.jar together.
 Windows x64: double-click run.bat.
-Linux x64: run chmod +x run.sh, then ./run.sh.
+Linux x64: run bash install.sh to add the app to your applications menu.
+The Linux .run installer does this directly without extracting a ZIP manually.
+For portable use, run chmod +x run.sh, then ./run.sh.
+Uninstall with the installed current/uninstall.sh; settings and videos are kept.
 Java 21 is included. On first launch, the app automatically downloads a private
 Chrome for Testing browser and matching driver from Google into ~/.zen_database/browser.
 Missing FFmpeg/FFplay tools are downloaded from Tyrrrz/FFmpegBin into ~/.zen_database.
@@ -61,6 +65,9 @@ for os, runtime in [('windows', a.windows_runtime), ('linux', a.linux_runtime)]:
         assert (stage / 'runtime/bin/java.exe').exists()
     else:
         shutil.copy2(repo / 'scripts/setup-browser-apparmor.sh', stage / 'setup-browser-apparmor.sh')
+        for helper in ['install.sh', 'uninstall.sh']:
+            shutil.copy2(repo / 'scripts/linux' / helper, stage / helper)
+        shutil.copy2(repo / 'app/src/main/resources/images/icon.png', stage / 'icon.png')
         script = stage / 'run.sh'
         script.write_text('#!/usr/bin/env bash\nset -euo pipefail\nDIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"\nexec "$DIR/runtime/bin/java" -jar "$DIR/launcher.jar" "$@"\n')
         script.chmod(0o755)
@@ -71,6 +78,32 @@ for os, runtime in [('windows', a.windows_runtime), ('linux', a.linux_runtime)]:
             if file.is_file():
                 z.write(file, file.relative_to(out))
     assets.append(archive)
+    if os == 'linux':
+        payload = out / '.linux-install-payload.tar.gz'
+        with tarfile.open(payload, 'w:gz') as tar:
+            tar.add(stage, arcname='payload')
+        digest = hashlib.sha256(payload.read_bytes()).hexdigest()
+        installer = out / (name + '-install.run')
+        header = r'''#!/usr/bin/env bash
+set -euo pipefail
+if [[ $(id -u) == 0 ]]; then echo 'Run this installer as your desktop user, without sudo.' >&2; exit 1; fi
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+line=$(awk '/^__ZEN_PAYLOAD__$/ {print NR + 1; exit}' "$0")
+tail -n +"$line" "$0" > "$work/package.tar.gz"
+printf '%s  %s\n' '__HASH__' "$work/package.tar.gz" | sha256sum --check --status || { echo 'Installer checksum failed.' >&2; exit 1; }
+tar -xzf "$work/package.tar.gz" -C "$work"
+bash "$work/payload/install.sh"
+exit 0
+__ZEN_PAYLOAD__
+'''.replace('__HASH__', digest)
+        with installer.open('wb') as output:
+            output.write(header.encode())
+            with payload.open('rb') as source:
+                shutil.copyfileobj(source, output)
+        installer.chmod(0o755)
+        payload.unlink()
+        assets.append(installer)
 standalone = out / app.name
 shutil.copy2(app, standalone)
 assets.append(standalone)

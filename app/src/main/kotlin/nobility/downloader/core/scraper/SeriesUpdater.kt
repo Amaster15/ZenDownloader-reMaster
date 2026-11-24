@@ -28,14 +28,12 @@ object SeriesUpdater {
         val result = gatherSeriesEpisodes(series, driverBase)
         val data = result.data
         if (data != null) {
-            if (data.size == series.episodesSize) series.updateEpisodes(data)
-            if (data.size > series.episodesSize) {
+            val added = compareForNewEpisodes(series, data)
+            if (added.isEmpty()) series.updateEpisodes(data)
+            if (added.isNotEmpty()) {
                 return@withContext Resource.Success(
                     NewEpisodes(
-                        compareForNewEpisodes(
-                            series,
-                            data
-                        ),
+                        added,
                         data
                     )
                 )
@@ -62,14 +60,12 @@ object SeriesUpdater {
         val result = gatherSeriesEpisodes(series, driverBase)
         val data = result.data
         if (data != null) {
-            if (data.size == series.episodesSize) series.updateEpisodes(data)
-            if (data.size > series.episodesSize) {
+            val added = compareForNewEpisodes(series, data)
+            if (added.isEmpty()) series.updateEpisodes(data)
+            if (added.isNotEmpty()) {
                 return@withContext Resource.Success(
                     NewEpisodes(
-                        compareForNewEpisodes(
-                            series,
-                            data
-                        ),
+                        added,
                         data
                     )
                 )
@@ -87,7 +83,8 @@ object SeriesUpdater {
         series: Series,
         driverBase: DriverBase? = null
     ): Resource<List<Episode>> = withContext(Dispatchers.IO) {
-        val seriesLink = series.slug.slugToLink()
+        val original = java.net.URI(series.slug.slugToLink())
+        val seriesLink = java.net.URI(original.scheme, original.authority, original.path, "season=all", null).toString()
         val result = Functions.readUrlLines(
             seriesLink,
             "New Episodes: ${series.slug}",
@@ -95,7 +92,7 @@ object SeriesUpdater {
         )
         val source = result.data
         if (!source.isNullOrEmpty()) {
-            val doc = Jsoup.parse(source.toString())
+            val doc = Jsoup.parse(source.toString(), seriesLink)
             val existsCheck = doc.getElementsByClass("recent-release")
             if (existsCheck.text().lowercase().contains("page not found")) {
                 return@withContext Resource.Error("Series not found.")
