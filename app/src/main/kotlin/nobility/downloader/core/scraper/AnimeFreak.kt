@@ -141,19 +141,41 @@ object AnimeFreak {
             nobility.downloader.utils.FrogLog.message("AnimeFreak: loading stream details.")
             base.undriver.go(inner, false)
             var token: String? = null
-            while (token.isNullOrBlank()) {
+            var embedded: String? = null
+            while (token.isNullOrBlank() && embedded == null) {
                 currentCoroutineContext().ensureActive()
+                embedded = embeddedStream(base.driver.pageSource.orEmpty())
                 token = base.driver.findElements(By.id("mg-player")).firstOrNull()?.getAttribute("data-id")
-                if (token.isNullOrBlank()) delay(500)
+                if (token.isNullOrBlank() && embedded == null) delay(500)
             }
-            val endpoint = URI(inner).resolve("getSources?id=" + java.net.URLEncoder.encode(token, Charsets.UTF_8)).toString()
-            val body = Jsoup.connect(endpoint).userAgent(base.userAgent).referrer(inner)
-                .ignoreContentType(true).timeout(30_000).maxBodySize(1024 * 1024).execute().body()
-            val stream = JsonParser.parseString(body).asJsonObject.get("sources")?.asString
-                ?: error("The AnimeFreak player returned no video link. Retry this episode later.")
-            require(URI(stream).host.endsWith(".echovideo.to")) { "AnimeFreak returned an unsupported stream host." }
+            val stream = embedded ?: run {
+                val endpoint = URI(inner).resolve("getSources?id=" + java.net.URLEncoder.encode(token, Charsets.UTF_8)).toString()
+                val body = Jsoup.connect(endpoint).userAgent(base.userAgent).referrer(inner)
+                    .ignoreContentType(true).timeout(30_000).maxBodySize(1024 * 1024).execute().body()
+                JsonParser.parseString(body).asJsonObject.get("sources")?.asString
+                    ?: error("The AnimeFreak player returned no video link. Retry this episode later.")
+            }
+            validateStream(stream)
             Stream(stream, inner, base.userAgent)
         }
+    }
+
+    /** Current EchoVideo pages expose the same source JSON directly in the player DOM. */
+    fun embeddedStream(html: String): String? {
+        val source = Jsoup.parse(html).getElementById("sources")?.text()?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        val url = JsonParser.parseString(source).asJsonObject.get("sources")?.asString ?: return null
+        return validateStream(url)
+    }
+
+    fun validateStream(url: String): String {
+        val uri = URI(url)
+        val host = uri.host?.lowercase().orEmpty()
+        require(uri.scheme == "https" && uri.userInfo == null &&
+            (host.endsWith(".echovideo.to") || host.endsWith(".dragonbyte.cc"))) {
+            "AnimeFreak returned an unsupported stream host."
+        }
+        return url
     }
 
     fun filename(series: Series, episode: Episode): String =

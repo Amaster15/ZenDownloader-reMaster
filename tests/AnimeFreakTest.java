@@ -8,6 +8,13 @@ public class AnimeFreakTest {
  for(String url:new String[]{"http://animefreak.it.com/anime/a","https://evil.example/anime/a","https://animefreak.it.com.evil.example/anime/a","https://animefreak.it.com/anime/../x"}){
   try{p.seriesUrl(url);throw new AssertionError("Invalid URL accepted");}catch(IllegalArgumentException expected){}
  }
+ String current="https://eu-cdn1.dragonbyte.cc/cdn/example?t.m3u8";
+ if(!current.equals(p.embeddedStream("<div id='sources' style='display:none'>{\"sources\":\""+current+"\"}</div>")))throw new AssertionError("Current player config missing");
+ if(p.embeddedStream("<div id='mg-player' data-id='legacy'></div>")!=null)throw new AssertionError("Legacy fallback blocked");
+ if(!p.validateStream("https://cdn.echovideo.to/example.m3u8").contains("echovideo"))throw new AssertionError("Legacy stream rejected");
+ for(String bad:new String[]{"http://eu-cdn1.dragonbyte.cc/x","https://dragonbyte.cc.evil.example/x","https://user@eu-cdn1.dragonbyte.cc/x"}){
+  try{p.validateStream(bad);throw new AssertionError("Invalid media accepted");}catch(IllegalArgumentException expected){}
+ }
  System.out.println("PASS: series/episode URL validation, unrelated link exclusion, deduplication, numbering and filenames");
  if(args.length>0){
   nobility.downloader.core.BoxHelper.Companion.init();

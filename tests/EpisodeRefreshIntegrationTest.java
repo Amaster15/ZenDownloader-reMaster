@@ -64,6 +64,23 @@ public class EpisodeRefreshIntegrationTest {
   var strictUpdates = QualityProbe.<Resource<nobility.downloader.core.scraper.data.NewEpisodes>>await(c -> SeriesUpdater.INSTANCE.getNewEpisodes(current, null, c));
   check(strictUpdates.getData()!=null && strictUpdates.getData().getNewEpisodes().size()==1,"Legacy strict updater still uses count comparison");
   check(queries.stream().allMatch(q->q.equals("season=all")),"Legacy refresh missed all-season query");
+  var apothecary = new Series();
+  apothecary.setSlug("anime/the-apothecary-diaries");apothecary.setName("The Apothecary Diaries");apothecary.setIdentity(SeriesIdentity.NEW.getType());
+  BoxHelper.Companion.addSeries(apothecary,SeriesIdentity.NEW);
+  apothecary.updateEpisodes(List.of(new Episode("Season 2 Episode 24 English Dubbed","the-apothecary-diaries-season-2-episode-24-english-dubbed",apothecary.getSlug())));
+  var markup=new StringBuilder("<div id='episodeList'>");
+  for(int ep=6;ep>=1;ep--)markup.append("<a class='dark-episode-item' data-season='s3-0' data-lang='dub' href='/the-apothecary-diaries-season-3-episode-").append(ep).append("-english-dubbed'><span>Season 3 Episode ").append(ep).append(" English Dubbed</span><div class='item-right'><span class='badge fhd dl'>FullHD</span></div></a>");
+  html=markup.append("</div>").toString();
+  var apothecaryShow=new WatchCatalog.Show(apothecary.getName(),"https://www.wcoflix.tv/anime/the-apothecary-diaries/?season=all&lang=dub",WatchCatalog.Provider.WCO);
+  var newSeason=QualityProbe.<WatchCatalog.Listing>await(c->WatchCatalog.INSTANCE.episodes(apothecaryShow,c));
+  check(newSeason.getEntries().size()==6,"Season 3 missing from Watch");
+  var refreshed=BoxHelper.Companion.seriesForSlug(apothecary.getSlug());
+  for(int ep=1;ep<=6;ep++) {
+   var entry=refreshed.episodeForSlug("the-apothecary-diaries-season-3-episode-"+ep+"-english-dubbed");
+   check(entry!=null && entry.getName().equals("Season 3 Episode "+ep+" English Dubbed"),"Season 3 missing or badge included in download title");
+  }
+  check(refreshed.getEpisodesSize()==7,"Existing season erased");
+  System.out.println("PASS: Apothecary season 3 live-markup regression, all six dubs synced to downloads, previous season preserved");
   System.out.println("PASS: both legacy new-episode checks detect additions in shorter lists");
   System.out.println("PASS: complete episode refresh, all seasons, shared URL cache, stable queued IDs, failure preservation, twelve concurrent refreshes");
   System.exit(0);

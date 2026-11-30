@@ -108,17 +108,18 @@ class HiAnimeFallback {
     suspend fun resolve(match: Match, requested: Quality): Stream {
         // Discover the public player response configuration rather than storing a rotating key.
         val page = Jsoup.parse(text(match.player), match.player)
-        var responseKey: String? = null
+        var config: PlayerConfig? = null
         for (script in page.select("script[src]")) {
             val url = script.absUrl("src")
             if (URI(url).host != "vidnest.fun" || !URI(url).path.startsWith("/_next/static/chunks/")) continue
             val source = text(url, "https://vidnest.fun/")
-            responseKey = playerResponseKey(source)
-            if (responseKey != null) break
+            config = playerConfig(source)
+            if (config != null) break
         }
-        val key = responseKey ?: error("Ayame's player configuration has changed")
+        val playerConfig = config ?: error("Ayame's player configuration has changed")
+        val key = playerConfig.key
         val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val api = "https://new.vidnest.fun/hianime/anime/${match.animeId}/${match.episode}/${match.language}/hd-2?_n=" +
+        val api = "${playerConfig.endpoint}/hianime/anime/${match.animeId}/${match.episode}/${match.language}/hd-2?_n=" +
             Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)
         var result = JsonParser.parseString(text(api, "https://vidnest.fun/")).asJsonObject
         if (result.has("v") && result.get("v").asInt == 2) {
@@ -234,10 +235,14 @@ class HiAnimeFallback {
             return track["URI"]?.let { URI(base).resolve(it).also { u -> require(u.scheme == "https") }.toString() }
         }
 
-        /** Minified variable names change between player builds; match the adjacent declarations. */
-        @JvmStatic fun playerResponseKey(source: String): String? = Regex(
-            """\b(?:let|const|var)\s+[A-Za-z_$][\w$]*\s*=\s*["']([A-Za-z0-9_-]{20,200})["']\s*,\s*[A-Za-z_$][\w$]*\s*=\s*["']https://new\.vidnest\.fun["']"""
-        ).find(source)?.groupValues?.get(1)
+        data class PlayerConfig(val key: String, val endpoint: String)
+
+        /** Read both values from the same declaration; only known Ayame API hosts are accepted. */
+        @JvmStatic fun playerConfig(source: String): PlayerConfig? = Regex(
+            """\b(?:let|const|var)\s+[A-Za-z_$][\w$]*\s*=\s*["']([A-Za-z0-9_-]{20,200})["']\s*,\s*[A-Za-z_$][\w$]*\s*=\s*["'](https://(?:new|promox)\.vidnest\.fun)["']"""
+        ).find(source)?.let { PlayerConfig(it.groupValues[1], it.groupValues[2]) }
+
+        @JvmStatic fun playerResponseKey(source: String): String? = playerConfig(source)?.key
         @JvmStatic fun normalize(title: String) = Normalizer.normalize(title, Normalizer.Form.NFKC)
             .lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
         @JvmStatic fun episodeNumber(name: String): Int? {

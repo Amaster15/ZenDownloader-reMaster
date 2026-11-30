@@ -1,7 +1,5 @@
 package nobility.downloader.core.driver.undetected_chrome
 
-import nobility.downloader.core.scraper.video_download.Functions
-import nobility.downloader.core.settings.Defaults
 import nobility.downloader.utils.FrogLog
 import org.openqa.selenium.Capabilities
 import org.openqa.selenium.chrome.ChromeDriver
@@ -54,9 +52,6 @@ class UndetectedChromeDriver(
             if (file.exists()) {
                 file.deleteRecursively()
             }
-        }
-        if (Defaults.isUsingCustomChrome) {
-            Functions.killChromeProcesses()
         }
     }
 
